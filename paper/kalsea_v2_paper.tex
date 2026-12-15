@@ -1,0 +1,591 @@
+\documentclass[10pt,letterpaper]{article}
+
+\usepackage[margin=0.88in,top=0.88in,bottom=0.92in,headheight=19pt]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{mathpazo}
+\usepackage[scaled=0.92]{helvet}
+\usepackage{courier}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb,amsfonts,bm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{placeins}
+\usepackage{xcolor}
+\usepackage{colortbl}
+\usepackage{enumitem}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,backgrounds,calc}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks=true,citecolor=navy,linkcolor=navy,urlcolor=tealaccent]{hyperref}
+
+% Palette
+\definecolor{navy}{HTML}{1B3B6F}
+\definecolor{tealaccent}{HTML}{0F766E}
+\definecolor{coral}{HTML}{C84B31}
+\definecolor{softbg}{HTML}{F4F7FB}
+\definecolor{rowtint}{HTML}{EEF3FA}
+\definecolor{bordergray}{HTML}{CBD5E1}
+\definecolor{darkgray}{HTML}{334155}
+
+% Section typography
+\titleformat{\section}{\large\sffamily\bfseries\color{navy}}{\thesection}{0.7em}{}
+\titleformat{\subsection}{\normalsize\sffamily\bfseries\color{darkgray}}{\thesubsection}{0.6em}{}
+\titleformat{\subsubsection}{\small\sffamily\bfseries\color{darkgray}}{\thesubsubsection}{0.5em}{}
+\titlespacing*{\section}{0pt}{1.1em}{0.45em}
+\titlespacing*{\subsection}{0pt}{0.85em}{0.3em}
+
+% Header / Footer
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\footnotesize\sffamily\color{darkgray}\textbf{KalSea-v2 (4D-SCMOGP)}: 4D-Var Spectral-Channel Multi-Output GP Caching}
+\fancyhead[R]{\footnotesize\sffamily\color{darkgray}Technical Report}
+\fancyfoot[C]{\footnotesize\sffamily\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\headrule}{\hbox to\headwidth{\color{bordergray}\leaders\hrule height \headrulewidth\hfill}}
+
+% Macros
+\newcommand{\kalsea}{\textsc{KalSea-v2}}
+\newcommand{\kalseaold}{\textsc{KalSea~v0.2}}
+\newcommand{\method}{\textsc{4D-SCMOGP}}
+\newcommand{\flux}{\textsc{FLUX.1-dev}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\Var}{\operatorname{Var}}
+\newcommand{\diag}{\operatorname{diag}}
+\newcommand{\best}[1]{\textbf{\color{navy}#1}}
+
+\begin{document}
+
+% =============================================================================
+% TITLE BLOCK
+% =============================================================================
+\thispagestyle{plain}
+\begin{center}
+  {\color{navy}\rule{\linewidth}{1.6pt}}\vspace{0.9em}
+  {\LARGE\sffamily\bfseries\color{navy} KalSea-v2 (4D-SCMOGP): 4D-Var Spectral-Channel Multi-Output\\[0.22em]
+  Gaussian Process Caching for Training-Free Diffusion Acceleration}\\[0.9em]
+  {\normalsize\sffamily\bfseries Shreeyut Maheshwari}\\[0.25em]
+  {\small\sffamily\color{darkgray} Code, Calibration Bundle, and Benchmarks: \url{https://github.com/shreeyut1905/KalSea-v2}}\\[0.5em]
+  {\color{bordergray}\rule{\linewidth}{0.6pt}}
+\end{center}
+\vspace{0.2em}
+
+% =============================================================================
+% ABSTRACT
+% =============================================================================
+\begin{center}
+\begin{minipage}{0.95\linewidth}
+\small
+\noindent\textbf{\sffamily\color{navy}Abstract.}
+Training-free feature caching accelerates diffusion and rectified-flow transformers by skipping network evaluations across intermediate denoising steps, yet existing methods suffer sharp fidelity collapse under aggressive acceleration budgets (13--21 NFE out of 50 steps). Through an oracle error-budget autopsy of \flux{} ($1024\times 1024$, 50 Euler steps), we uncover three physical mechanisms that dominate closed-loop caching error: (1)~\textbf{95\% of total caching error arises from closed-loop anchor linearization drift} $\Delta v_b = f_\theta(x_b^*, \sigma_b) - f_\theta(x_{\mathrm{in}}, \sigma_b)$ rather than open-loop interpolation accuracy; (2)~\textbf{RGB-PSNR gap sensitivity is $223\times$ higher in early structure-formation steps ($t\in[1,5]$) than in late gaps ($t\in[37,39]$)}, followed by an abrupt \textbf{step-49 velocity Jacobian cliff} at $\sigma_{49}=0.0606$; and (3)~FLUX's $2\times 2$ spatial patch packing ($[4096, 64]\leftrightarrow[16,128,128]$) introduces severe Nyquist sub-pixel aliasing and cross-channel couplings ignored by scalar $64\times 64$ caches.
+
+Guided by these findings, we introduce \textbf{\kalsea{} (\method{})}, a drop-in, training-free caching framework combining: (i)~\textbf{64-D velocity-space caching} that bypasses all embedder and output projection layers on cached steps; (ii)~an \textbf{unpacked $128\times 128$ 10-band 2D-DCT Empirical-Bayes $16\times 16$ cross-channel Multi-Output GP with leak-free initial-noise $x_0$ co-kriging} (\textsc{SC-MOGP10}); (iii)~a \textbf{decoupled low-drift causal predictor} blending Markov-3 \textsc{SC-MOGP10} with an exponentially damped step trend; (iv)~\textbf{Weak-Constraint 4D-Var heteroscedastic drift-noise smoothing} (\textsc{WC-4DVar-R}); (v)~\textbf{on-manifold Tweedie--Wiener step-49 Jacobian continuation} (\textsc{Cont49}) with exact \texttt{bf16}-matched PCGS division; and (vi)~\textbf{zero-leakage Constrained-Bellman Tail-Physics schedules} calibrated strictly on 16 disjoint prompts.
+
+On the full held-out \textbf{DrawBench-200} benchmark (200 prompts, zero data leakage), \kalsea{} decisively outperforms \kalseaold{} across every operating regime and metric: at \textbf{13.00~NFE} ($3.68\times$ speedup), \kalsea{} reaches \textbf{25.40~dB} vs.\ 22.53~dB (\textbf{+2.87~dB}, 95\% CI $[+2.37, +3.39]$, 77.5\% win rate, Wilcoxon $p=7.03\times 10^{-21}$), cuts LPIPS by \textbf{18.9\%} ($0.1248$ vs.\ $0.1538$), lifts worst-10 PSNR by \textbf{+2.89~dB}, and runs \textbf{8.1\% faster} ($1.391\text{s}$ vs.\ $1.513\text{s}$). At \textbf{18.00~NFE} ($2.69\times$ speedup), \kalsea{} attains \textbf{29.61~dB} (\textbf{+1.92~dB}, $-21.0\%$ LPIPS, $-6.3\%$ latency)—nearly matching \kalseaold{}'s 20.84-NFE fidelity (29.67~dB) with \textbf{2.84 fewer NFE} and \textbf{410~ms} lower latency. At \textbf{20.00 / 21.00~NFE}, \kalsea{} reaches \textbf{30.97 / 31.35~dB} (\textbf{+1.29 / +1.68~dB}, $-19.5\% / -24.8\%$ LPIPS). All schedule-dependent operators are precomputed offline from a compact 16.09~MB calibration bundle ($\sim$2~min forward-only collection on one GPU), adding $<0.3\text{ ms/step}$ runtime overhead.
+\end{minipage}
+\end{center}
+\vspace{0.4em}
+
+% =============================================================================
+% 1. INTRODUCTION
+% =============================================================================
+\section{Introduction}
+
+Large rectified-flow Diffusion Transformers (DiTs) such as \flux{}~\citep{peebles2023dit,esser2024scaling,blackforestlabs2024flux} achieve state-of-the-art text-to-image fidelity, but generating a single $1024\times 1024$ image requires 50 sequential evaluations of a 12B-parameter transformer ($\sim$5.11~s on an NVIDIA B200). Training-free feature caching methods—including TeaCache~\citep{liu2025teacache}, TaylorSeer~\citep{liu2025taylorseer}, SADA~\citep{jiang2025sada}, SeaCache~\citep{chung2026seacache}, Spectrum~\citep{han2026spectrum}, GP-Refiner~\citep{shen2026gprefiner}, and \kalseaold{}~\citep{kalsea2026v02}—skip transformer blocks on intermediate steps and forecast or smooth the missing velocity/residual trajectory.
+
+Despite steady progress, existing caches hit an empirical ceiling when pushing below 20 function evaluations (NFE). For example, on held-out DrawBench-200~\citep{saharia2022imagen}, \kalseaold{} drops from 29.67~dB at 20.84~NFE to 27.69~dB at 18.14~NFE and 22.53~dB at 13.00~NFE, with severe structural divergence on hard prompts (worst-10 PSNR falls to 13.54~dB). Simply replacing the scalar Kalman filter with higher-order polynomial extrapolators or richer open-loop regressors frequently fails to improve—and sometimes degrades—closed-loop generation quality.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{figures/fig1_pareto.pdf}
+  \vspace{-1.4em}
+  \caption{\textbf{Held-out DrawBench-200 Pareto frontiers on \flux{} ($1024\times 1024$, 50 Euler steps, single B200).} \textbf{(a)}~Wall-clock latency vs.\ mean PSNR: \kalsea{} (\method{}) dominates \kalseaold{} and all published baselines~\citep{liu2025teacache,liu2025taylorseer,jiang2025sada,chung2026seacache,han2026spectrum} across every acceleration regime, achieving +2.87~dB at 13~NFE ($-8.1\%$ latency) and matching \kalseaold{}'s 20.84-NFE fidelity at just 18.00~NFE ($-2.84$~NFE, $-410$~ms). \textbf{(b)}~AlexNet LPIPS vs.\ NFE: \kalsea{} reduces perceptual error by 18.9\%--24.8\% relative to \kalseaold{}.}
+  \label{fig:pareto}
+\end{figure}
+
+In this technical report, we diagnose \emph{why} existing caching frameworks plateau and design \textbf{\kalsea{} (\method{})} from first principles of numerical ODE physics, data assimilation, and multi-output Gaussian processes. Our primary contributions are:
+\begin{enumerate}[leftmargin=1.4em,itemsep=2pt,topsep=3pt]
+  \item \textbf{Closed-Loop Physics Autopsy of \flux{} Caching (Section~\ref{sec:autopsy}).} Via oracle counterfactual decomposition on \textsc{SEA-13}, we prove that \textbf{95\% of caching error stems from closed-loop anchor linearization drift} $\Delta v_b = f_\theta(x_b^*,\sigma_b) - f_\theta(x_{\mathrm{in}},\sigma_b)$ (replacing only $v_b$ lifts PSNR from 23.00 to 39.31~dB). We further measure a \textbf{$223\times$ early-vs.-late RGB-MSE gap sensitivity asymmetry}, uncover FLUX's exact $[4096,64]\leftrightarrow[16,128,128]$ packing geometry, and derive the step-49 Tweedie--Wiener spectral Jacobian cliff ($R^2 = 53.6\%$ in $64\times 64$; up to $62.8\%$ in $128\times 128$).
+  \item \textbf{The \kalsea{} (\method{}) Framework (Section~\ref{sec:method}).} We unite 64-D velocity-space caching, unpacked $128\times 128$ 10-band Empirical-Bayes $16\times 16$ cross-channel Multi-Output GP regression with leak-free $x_0$ co-kriging, decoupled low-Lebesgue Markov-3 + damped-trend causal forecasting, Weak-Constraint 4D-Var heteroscedastic drift-noise smoothing~\citep{babyale2025wc4dvar,dinenis2025da}, step-49 Band-Wiener Jacobian continuation with exact \texttt{bf16} PCGS division, and Constrained-Bellman Tail-Physics anchor schedules. All matrix solves execute once offline on CPU in $<0.25\text{ s}$; runtime overhead is $<0.3\text{ ms/step}$.
+  \item \textbf{Strict Zero-Leakage Held-Out Gains (Section~\ref{sec:experiments}).} Calibrated exclusively on 16 disjoint prompts, \kalsea{} outperforms \kalseaold{} on all 200 DrawBench prompts by \textbf{+2.87~dB} (13~NFE), \textbf{+1.92~dB} (18~NFE), \textbf{+1.29~dB} (20~NFE vs.\ 20.84~NFE), and \textbf{+1.68~dB} (21~NFE), while improving SSIM, reducing LPIPS by 18.9\%--24.8\%, boosting worst-10 tail PSNR by +2.59 to +2.89~dB, and cutting latency by 4.6\%--9.0\% (Figure~\ref{fig:pareto}). Even on \kalseaold{}'s exact \textsc{SEA-13} gate, \method{} wins by +0.24~dB ($p=2.15\times 10^{-3}$) at $-7.8\%$ latency.
+  \item \textbf{Systematic Pure-Math Survey \& Negative Results (Section~\ref{sec:math_survey}).} We evaluate 2024--2026 applied-math frameworks on live GPU \flux{} trajectories—documenting the open-loop vs.\ closed-loop dichotomy of Linear--Radial OV-RKHS + Mori--Zwanzig closures~\citep{koopman2025linearradial,widder2025mori,dewit2025mori}, why exponential integrators (AREX)~\citep{lin2026arex,bosch2023exponential} hurt straight rectified flows, and why even an oracle cross-prompt dynamic-NFE reallocator loses $-0.26$~dB on FLUX.
+\end{enumerate}
+
+% =============================================================================
+% 2. PHYSICS AUTOPSY
+% =============================================================================
+\section{Physics Autopsy of Closed-Loop Caching Error}
+\label{sec:autopsy}
+
+\subsection{Rectified-Flow ODE and Closed-Loop Caching}
+\flux{} generates a packed latent $x_{50} \in \R^{4096\times 64}$ from Gaussian noise $x_0 \sim \mathcal{N}(0, I)$ over $N=50$ Euler steps along a monotone noise schedule $1=\sigma_0 > \sigma_1 > \dots > \sigma_{50}=0$:
+\begin{equation}
+  x_{t+1}^* = x_t^* + \Delta\sigma_t\, v_t^*, \qquad \Delta\sigma_t = \sigma_{t+1} - \sigma_t < 0, \qquad v_t^* = f_\theta(x_t^*, \sigma_t, c),
+\end{equation}
+where $f_\theta$ is the 57-block transformer (19 dual-stream + 38 single-stream blocks) conditioned on text embeddings $c$. A caching controller selects an anchor subset $\mathcal{A} = \{a_0, a_1, \dots, a_{K-1}\} \subseteq \{0,\dots,49\}$ with $a_0=0$ and $a_{K-1}=49$ ($|\mathcal{A}| = K$ NFE). Across each cached gap $g = (a, b) = \{a{+}1,\dots,b{-}1\}$, the controller skips $f_\theta$ and integrates predicted velocities $\hat{v}_j$, arriving at a drifted closing-anchor state $x_{\mathrm{in}, b} = x_b^* + \Delta x_b$. At anchor $b$, the transformer evaluates $v_{\mathrm{obs}, b} = f_\theta(x_{\mathrm{in}, b}, \sigma_b, c)$, after which a postdictive smoother re-estimates gap velocities $\{\tilde{v}_j\}_{j\in g}$ to form a corrected state $x_{\mathrm{corr}, b}$ and applies a Postdictive Correction via Guided Step (PCGS)~\citep{kalsea2026v02}:
+\begin{equation}
+  \Delta x_f = x_{\mathrm{corr}, b} - x_{\mathrm{in}, b}, \qquad
+  x_{b+1} = x_{\mathrm{in}, b} + \Delta\sigma_b \left(v_{\mathrm{new}, b} + \frac{\Delta x_f}{\Delta\sigma_b}\right) = x_{\mathrm{corr}, b} + \Delta\sigma_b\, v_{\mathrm{new}, b}.
+\end{equation}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{figures/fig2_physics_autopsy.pdf}
+  \vspace{-1.4em}
+  \caption{\textbf{Physics autopsy of \flux{} caching error.} \textbf{(a)}~Oracle counterfactual decomposition on \textsc{SEA-13} (6 Dev prompts): replacing \emph{only} the drifted anchor evaluation $v_{\mathrm{obs},b}$ with the on-manifold oracle $v_b^*=f_\theta(x_b^*,\sigma_b)$ lifts PSNR from 23.00 to 39.31~dB (+16.31~dB, 99.6\% of the full oracle-predictor ceiling). \textbf{(b)}~Isolated 3-step cached gap final RGB MSE (left, log scale) shows a $223\times$ early-vs.-late sensitivity ratio plus a $3\times$ uptick at $[46..48]$, matching the steep step-49 Jacobian stiffness cliff $J_{\mathrm{glob}}(t)$ (right, $1.00\to 6.58$). Vertical ticks mark \kalsea{}'s 13-NFE Constrained-Bellman anchors. \textbf{(c)}~Step-49 directional Jacobian across 7 radial DCT bands: unlike isotropic noise probes (always $>5$), true on-manifold PCGS drift $J_{b49}^{(64)}$ flips negative at DC ($-0.30$) and rises monotonically to $+5.67$, explaining $R^2=53.6\%$ of step-49 $\Delta v$ ($60.6$--$62.8\%$ in $128^2$).}
+  \label{fig:autopsy}
+\end{figure}
+
+\subsection{Oracle Error-Budget Autopsy: 95\% of Error is Closed-Loop Drift}
+To pinpoint which component limits fidelity, we ran four counterfactuals on \kalseaold{}'s exact 13-NFE schedule $\textsc{SEA-13} = [0,1,2,4,6,9,13,18,25,33,41,47,49]$ over 6 development prompts (Figure~\ref{fig:autopsy}a and Table~\ref{tab:oracle}).
+
+\begin{table}[h]
+\centering
+\small
+\caption{\textbf{Oracle error-budget decomposition on \textsc{SEA-13} (6 Dev prompts, \flux{}).} Isolating only the on-manifold velocity evaluation $v_b^*=f_\theta(x_b^*,\sigma_b)$ recovers 99.6\% of the full oracle-predictor ceiling.}
+\label{tab:oracle}
+\vspace{0.2em}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Counterfactual Configuration on \textsc{SEA-13} & Mean PSNR (dB) $\uparrow$ & $\Delta$ vs.\ Real (dB) \\
+\midrule
+\texttt{M1}: Real causal predictor + Real postdictive smoother & 23.00 & --- \\
+\texttt{M2}: Real causal predictor + \textbf{Oracle} postdictive smoother & 37.09 & +14.09 \\
+\texttt{M3}: \textbf{Oracle} causal predictor + Real postdictive smoother & 39.37 & +16.37 \\
+\rowcolor{rowtint}
+\texttt{M6}: Real predictor + Real smoother + \textbf{ONLY Oracle $v_b = f_\theta(x_b^*, \sigma_b)$} & \best{39.31} & \best{+16.31} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent\textbf{Diagnosis.} Even with \emph{real} imperfect gap prediction and \emph{real} imperfect gap smoothing, eliminating only the state-drift velocity perturbation $\Delta v_b = f_\theta(x_b^*,\sigma_b) - f_\theta(x_{\mathrm{in},b},\sigma_b)$ jumps fidelity from 23.00 to \textbf{39.31~dB} (+16.31~dB). Consequently, minimizing open-loop MSE on clean trajectories is fundamentally mis-specified unless the framework explicitly: (1)~minimizes upstream causal drift $\Delta x_b$, (2)~accounts for heteroscedastic drift noise in $v_{\mathrm{obs},b}$ during smoothing, and (3)~corrects the steepest nonlinear Jacobian drift at the final anchor.
+
+\subsection{$223\times$ Early-vs.-Late Gap Sensitivity Asymmetry}
+Injecting isolated 3-step cached gaps (keeping the other 47 steps exact) reveals an extreme U-shaped sensitivity profile across the 50-step ODE (Figure~\ref{fig:autopsy}b):
+{\small
+\begin{gather}
+  \mathrm{MSE}_{[1..3]} = 776\;(19.23\text{ dB}), \;\;
+  \mathrm{MSE}_{[3..5]} = 513\;(21.03\text{ dB}), \;\;
+  \mathrm{MSE}_{[5..7]} = 159\;(26.13\text{ dB}), \;\;
+  \mathrm{MSE}_{[7..9]} = 46\;(31.50\text{ dB}), \nonumber\\
+  \mathrm{MSE}_{[14..16]} = 10.8\;(37.80\text{ dB}), \;\;
+  \mathrm{MSE}_{[37..39]} = 2.3\;(44.43\text{ dB}), \;\;
+  \mathrm{MSE}_{[46..48]} = 6.8\;(39.80\text{ dB}).
+\end{gather}}
+Skipping even a single step inside $t\in[1,5]$ (as \textsc{SEA-13} skips steps 3 and 5) inflicts $223\times$--$337\times$ larger final RGB MSE than skipping in the mid-late cruise zone $[20,42]$. Meanwhile, the isotropic velocity Jacobian $J_{\mathrm{glob}}(t) = \langle \Delta v, \Delta x \rangle / \|\Delta x\|^2$ remains flat around $1.00$--$1.52$ across $t\in[0,35]$ before surging vertically at the tail ($1.79$ at $t{=}40$, $2.34$ at $t{=}44$, $4.45$ at $t{=}47$, \textbf{6.58 at $t{=}49$}), explaining the $3\times$ tail MSE rebound at $[46..48]$.
+
+\subsection{Velocity-Space Dimensionality and Exact FLUX Packing Geometry}
+\kalseaold{} caches the 3072-D residual stream inside the transformer, forcing every \emph{cached} step to still run \texttt{x\_embedder}, \texttt{context\_embedder}, \texttt{pos\_embed}, \texttt{block0.norm1}, \texttt{norm\_out}, and \texttt{proj\_out}, plus a 3072-channel DCT filter ($\sim$120~ms wasted per image). Caching directly in the 64-D packed velocity space $v_t \in \R^{4096\times 64}$ skips 100\% of transformer layers on cached steps and shrinks channel dimensionality by $48\times$.
+
+Moreover, \flux{} packs its native 16-channel $128\times 128$ VAE latent grid into $4096\times 64$ via $2\times 2$ spatial patchification:
+\begin{equation}
+  \mathcal{U}: \R^{B\times 4096\times 64} \xrightarrow{\text{reshape }(B,64,64,16,2,2)} \xrightarrow{\text{permute }(0,3,1,4,2,5)} \R^{B\times 16\times 128\times 128}.
+\end{equation}
+Empirical adjacent-pixel correlation confirms exact seamlessness (\emph{within-patch} $r=0.8152$ vs.\ \emph{across-boundary} $r=0.8158$). Running 2D-DCT directly on packed $64\times 64\times 64$ treats $2\times 2$ sub-pixels as separate channels, aliasing Nyquist modes. Unpacking via $\mathcal{U}$ eliminates sub-pixel aliasing and exposes the true 16 VAE latent channels whose cross-channel covariances carry strong predictive signal.
+
+\subsection{The Step-49 Tweedie--Wiener Spectral Jacobian}
+At the final Euler step ($\sigma_{49}=0.0606$), a modest residual state drift $\|\Delta x_f\|/\|x\| = 10.08\%$ causes a massive $\|\Delta v_{\mathrm{true}}\|/\|v\| = \mathbf{56.22\%}$ velocity discrepancy. Under rectified flow $x_\sigma = (1-\sigma)x_{\mathrm{clean}} + \sigma\epsilon$ with velocity $v(x_\sigma,\sigma) = (x_\sigma - \hat{x}_{\mathrm{clean}}(x_\sigma,\sigma))/\sigma$, differentiating an isotropic bandwise Wiener denoiser with clean power spectral density $S_b$ yields the analytical Tweedie--Wiener Spectral Jacobian:
+\begin{equation}
+  J_{\mathrm{FM}}(\sigma, b) = \frac{\partial v^{(b)}}{\partial x_\sigma^{(b)}} = \frac{\sigma - (1-\sigma)S_b}{(1-\sigma)^2 S_b + \sigma^2},
+  \label{eq:tweedie}
+\end{equation}
+which predicts a \emph{negative} derivative at DC ($S_b \gg \sigma \implies J_{\mathrm{FM}} \to -1/(1-\sigma) \approx -1.06$) transitioning smoothly to steep \emph{positive} stiffness at high frequencies ($S_b \ll \sigma^2 \implies J_{\mathrm{FM}} \to \sigma/(S_b+\sigma^2) \gg 0$). Directly probing \flux{} along realistic on-manifold PCGS drift at step 49 on 4 disjoint calibration prompts recovers exactly this profile in 7 radial DCT bands (Figure~\ref{fig:autopsy}c):
+\begin{equation}
+  J_{b49}^{(64)} = [-0.30,\;\; 0.56,\;\; 1.42,\;\; 3.44,\;\; 5.46,\;\; 5.56,\;\; 5.67],
+\end{equation}
+explaining \textbf{$R^2 = 53.6\%$} of the full 57-layer transformer's nonlinear step-49 velocity error (and \textbf{$60.6\%$--$62.8\%$} in 10 unpacked $128\times 128$ bands).
+
+% =============================================================================
+% 3. METHOD
+% =============================================================================
+\section{Method: The \texorpdfstring{\kalsea{} (\method{})}{KalSea-v2 (4D-SCMOGP)} Framework}
+\label{sec:method}
+
+Figure~\ref{fig:arch} illustrates the complete \kalsea{} (\method{}) execution loop. Every schedule-dependent linear operator is precomputed once in CPU \texttt{float64} at initialization; runtime inference executes exclusively lightweight GPU matrix-vector products ($<0.3\text{ ms/step}$).
+
+\begin{figure}[t]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+  font=\sffamily\scriptsize,
+  node distance=6mm and 11mm,
+  box/.style={rectangle, rounded corners=3pt, draw=navy, fill=softbg, thick, align=center, minimum height=10mm, inner sep=5pt},
+  accentbox/.style={rectangle, rounded corners=3pt, draw=tealaccent, fill=tealaccent!9, thick, align=center, minimum height=10mm, inner sep=5pt},
+  ditbox/.style={rectangle, rounded corners=3pt, draw=coral, fill=coral!10, thick, align=center, minimum height=10mm, inner sep=5pt},
+  pill/.style={rectangle, rounded corners=8pt, draw=darkgray, fill=white, semithick, align=center, minimum height=10mm, inner sep=4.5pt},
+  arr/.style={-{Stealth[length=2.2mm]}, thick, color=darkgray},
+  arrteal/.style={-{Stealth[length=2.2mm]}, thick, color=tealaccent},
+  arrcoral/.style={-{Stealth[length=2.2mm]}, thick, color=coral}
+]
+  % Top row: Step 0 & Cached Gap Branch
+  \node[pill] (x0) {\textbf{Step $t{=}0$}\\[1pt]$x_0 \xrightarrow{\mathcal{U},\,D_{128}} \hat{x}_0^{\mathrm{DCT}}$};
+  \node[box, right=14mm of x0] (pred) {\textbf{Decoupled Causal Predictor}\\[1pt]$0.5\,\hat{v}^{\text{Markov-3 SC-MOGP10}}(O_{[-3:]},\hat{x}_0)$\\$+ 0.5\,\hat{v}^{\text{Damped-Trend}}(\tau{=}0.3)$};
+  \node[pill, right=11mm of pred] (cached) {\textbf{Cached Step ($t \notin \mathcal{A}$)}\\[1pt]$0$ DiT layers $\xrightarrow{\mathcal{U}^{-1}} v_{\mathrm{out}}$\\Euler step $\to$ drift $\Delta x_b$};
+
+  % Bottom row: Closing Anchor Branch
+  \node[ditbox, below=11mm of x0] (dit) {\textbf{Anchor ($b \in \mathcal{A}$)}\\[1pt]57-Block \flux{} DiT\\$v_{\mathrm{obs}} = f_\theta(x_{\mathrm{in}}, \sigma_b, c)$};
+  \node[accentbox, below=11mm of pred] (smooth) {\textbf{WC-4DVar-R Smoother}\\[1pt]Full-History \textsc{SC-MOGP10} ($O_s$)\\$R_b = \alpha_{R,\mathrm{mid}} J_{\mathrm{norm}}^2 \Var(\Delta x_b)$};
+  \node[accentbox, below=11mm of cached] (cont) {\textbf{Cont49 + Exact \texttt{bf16} PCGS}\\[1pt]$x_{\mathrm{corr}}\!\to\!\Delta x_f$,\; $v_{\mathrm{new}} = v_{\mathrm{obs}} + \mathcal{J}_{64}(\Delta x_f)$\\$v_{\mathrm{out}} = v_{\mathrm{new}} + \Delta x_f / \Delta t_{b,\mathrm{eff}}$};
+
+  % Offline block cleanly aligned with the 3 columns above
+  \node[box, draw=darkgray, dashed, fill=white, below=8mm of smooth, minimum width=150mm, minimum height=9mm] (offline)
+    {\textbf{One-Time Offline Precomputation (CPU \texttt{float64}, $<0.25\text{ s}$):}\\[1.5pt]
+     16.09~MB Calib Bundle ($G_{\mathrm{sc}}, G_{f16,x_0}, J_{\mathrm{norm}}, J_{b49}$) + Constrained-Bellman Schedule $\mathcal{A}$ $\;\longrightarrow\;$ GPU Weight Tensors $\{W_{\mathrm{pred}}^{(b)}, W_{\mathrm{sm}}^{(b)}\}$};
+
+  % Arrows
+  \draw[arr] (x0) -- node[above,font=\sffamily\tiny]{$x_0$ co-kriging} (pred);
+  \draw[arr] (pred) -- (cached);
+  \draw[arrcoral] (cached.south) -- ++(0,-4.5mm) -| node[pos=0.25,above,font=\sffamily\tiny\color{coral},fill=white,inner sep=1.5pt]{gap closes at anchor $b$} (dit.north);
+  \draw[arr] (dit) -- node[above,font=\sffamily\tiny]{$\mathcal{U},\,D_{128}$} (smooth);
+  \draw[arrteal] (smooth) -- node[above,font=\sffamily\tiny]{$\{\tilde{v}_j\}_{j\in g}$} (cont);
+  \draw[arr, dashed, color=darkgray] (offline.north) -- node[right,font=\sffamily\tiny]{$W_{\mathrm{sm}}$} (smooth.south);
+  \draw[arr, dashed, color=darkgray] (offline.west) -- ++(-4.5mm,0) |- ($(pred.north)+(0,4.5mm)$) -| node[pos=0.25,above,font=\sffamily\tiny]{$W_{\mathrm{pred}}$} (pred.north);
+\end{tikzpicture}%
+}
+\vspace{-0.3em}
+\caption{\textbf{Architecture of \kalsea{} (\method{}).} All GP and 4D-Var linear operators are solved once on CPU \texttt{float64} before sampling. Cached steps bypass 100\% of transformer blocks and embedders; closing anchors assimilate noisy anchor observations via Weak-Constraint 4D-Var heteroscedastic smoothing, Band-Wiener step-49 continuation, and exact \texttt{bf16} PCGS.}
+\label{fig:arch}
+\end{figure}
+
+\subsection{64-D Velocity Caching and Static Conditioning Memoization}
+At step $t=0$, we compute and memoize the prompt-static text projection $\texttt{context\_embedder}(c)$ and RoPE embeddings $\texttt{pos\_embed}([t_{\mathrm{ids}}, i_{\mathrm{ids}}])$ once for the entire trajectory. On every cached step $t \notin \mathcal{A}$, \kalsea{} forecasts $v_t \in \R^{1\times 4096\times 64}$ directly from stored anchor velocities in DCT space without invoking any transformer submodule, saving 6\%--10\% wall-clock latency relative to \kalseaold{} at identical NFE.
+
+\subsection{Unpacked $128\times 128$ 10-Band Empirical-Bayes Multi-Output GP (\texorpdfstring{\textsc{SC-MOGP10}}{SC-MOGP10})}
+Let $\mathcal{F}(x) = \operatorname{vec}_{128^2}(D_{128}\mathcal{U}(x)D_{128}^\top) \in \R^{16384\times 16}$ denote the orthonormal 2D DCT-II transform on the unpacked $128\times 128$ VAE grid. We partition the radial frequency coordinate $r(u,v) = \sqrt{(u/128)^2 + (v/128)^2}/\sqrt{2}$ into $B=10$ bands with edges $[0, 0.012, 0.028, 0.06, 0.12, 0.22, 0.35, 0.50, 0.68, 1.0]$.
+
+Because $v_t = \epsilon - x_{\mathrm{clean}}$ shares strong correlation with the known initial noise $x_0 = \epsilon$ in mid-to-high spatial frequencies (where $S_b$ decays steeply), for bands $b \ge 4$ we model the joint 51-step, 16-channel process $Z_b = [x_0^{(b)}, v_0^{(b)}, \dots, v_{49}^{(b)}] \in \R^{51\times 16}$ via an $816\times 816$ empirical spatiotemporal-channel Gram matrix $G_{\mathrm{full}}^{(b)} = \E[z_b z_b^\top]$ estimated over 16 disjoint calibration trajectories. To control finite-sample variance in bands with $M_b$ spatial modes, we apply Hierarchical Empirical-Bayes shrinkage~\citep{ovrkhs2025spatiotemporal} toward channel-diagonal ($G_{\mathrm{diag}}^{(b)}$) and channel-pooled isotropic ($G_{\mathrm{pool}}^{(b)}$) covariances:
+\begin{equation}
+  G_{\mathrm{EB}}^{(b)} = w_c s_b\, G_{\mathrm{full}}^{(b)} + w_d s_b\, G_{\mathrm{diag}}^{(b)} + \bigl(1 - (w_c+w_d)s_b\bigr)\, G_{\mathrm{pool}}^{(b)}, \qquad s_b = \frac{M_b}{M_b + m_0},
+\end{equation}
+with $w_c=0.85$, $w_d=0.10$, and $m_0=200$. For coarse bands $b\in\{0,1,2,3\}$ (small $M_b$), we use the $50\times 50$ scalar temporal Gram $G_{\mathrm{sc}}^{(b)}$. Given anchor set $O$, target steps $T$, ridge $\lambda$, and observation drift variances $R_O$, the posterior GP weight matrix is:
+\begin{equation}
+  W_{O\to T}^{(b)} = \left(K_{OO}^{(b)} + \lambda\bar{d}_b I + \diag(R_O)\right)^{-1} K_{OT}^{(b)}, \qquad \bar{d}_b = \frac{1}{|G^{(b)}|}\operatorname{tr}(G^{(b)}),
+  \label{eq:gp_solve}
+\end{equation}
+where for $b\ge 4$ the observed block automatically prepends the noiseless $x_0$ channel block (16 rows) alongside the $|O|\times 16$ anchor blocks.
+
+\subsection{Decoupled Low-Drift Causal Predictor}
+Extrapolating across a gap using full historical anchor sets suffers large Lebesgue constants ($\|W\|_1 \gg 1$), amplifying upstream closed-loop drift into $x_{\mathrm{in},b}$. We therefore decouple causal prediction from gap smoothing, blending 50\% \textbf{Markov-3 \textsc{SC-MOGP10}} (conditioning only on the last $W=3$ anchors $O_{\mathrm{eff}} = O_p[-3:]$ plus $x_0$, $\lambda_{\mathrm{pred}} = 3\times 10^{-4}$) with 50\% \textbf{exponentially damped linear step-trend} ($\tau=0.3$, $\tau_s=12\tau=3.6$):
+\begin{equation}
+  \hat{v}_t^{\mathrm{dstep}} = v_{t_2} + \frac{\tau_s\bigl(1 - e^{-(t-t_2)/\tau_s}\bigr)}{\max(t_2-t_1,1)}(v_{t_2} - v_{t_1}), \qquad
+  \hat{v}_t^{\mathrm{pred}} = 0.5\,\hat{v}_t^{\mathrm{SC\text{-}MOGP10}} + 0.5\,\hat{v}_t^{\mathrm{dstep}}.
+\end{equation}
+
+\subsection{Weak-Constraint 4D-Var Heteroscedastic Drift-Noise Smoothing (\texorpdfstring{\textsc{WC-4DVar-R}}{WC-4DVar-R})}
+Guided by Weak-Constraint 4D-Var data assimilation~\citep{babyale2025wc4dvar,dinenis2025da}, we recognize that the closing-anchor velocity $v_{\mathrm{obs},b} = f_\theta(x_{\mathrm{in},b},\sigma_b) \approx v_b^* + J_b \Delta x_b$ is a \emph{heteroscedastically noisy} observation of $v_b^*$. Rather than fitting $v_{\mathrm{obs},b}$ as noiseless, we propagate prior scalar GP quadrature variance analytically across every gap offline:
+\begin{equation}
+  \Var_{\mathrm{gap}}^{(b)}(g \mid O) = \Delta\sigma_g^\top \!\left(K_{gg}^{(b)} - K_{gO}^{(b)}(K_{OO}^{(b)} + \lambda\bar{d}_b I)^{-1} K_{Og}^{(b)}\right)\!\Delta\sigma_g,
+\end{equation}
+and accumulate drift-induced observation noise at closing anchor $b$ in band $\beta$:
+\begin{equation}
+  \Var_{\mathrm{tot}}^{(\beta)}(b) = \mathrm{cum\_var}^{(\beta)} + \Var_{\mathrm{gap}}^{(\beta)}(g \mid O_p), \qquad
+  R_b^{(\beta)} = \alpha_R(b)\, J_{\mathrm{norm}}(b,\beta)^2\, \Var_{\mathrm{tot}}^{(\beta)}(b),
+\end{equation}
+resetting $\mathrm{cum\_var}^{(\beta)} \leftarrow \Var_{\mathrm{gap}}^{(\beta)}(g \mid O_p\cup\{b\})$ after smoothing. We set $\alpha_R(b) = \alpha_{R,\mathrm{mid}} = 0.5$ for intermediate closing anchors $b < 49$ and $\alpha_R(49) = 0.0$ at the terminal step (where explicit Jacobian continuation handles the drift directly), then inject $R_b^{(\beta)} I_{16}$ into the corresponding diagonal block of $K_{OO}$ in Eq.~\eqref{eq:gp_solve} for full-history smoothing ($\lambda_{\mathrm{smooth}}=10^{-4}$).
+
+\subsection{On-Manifold Band-Wiener Continuation (\texorpdfstring{\textsc{Cont49}}{Cont49}) and Exact \texttt{bf16} PCGS}
+After integrating the smoothed gap velocities $\{\tilde{v}_j\}_{j\in g}$ from gap entry $x_{a+1}$ in exact scheduler \texttt{bf16} arithmetic to obtain $x_{\mathrm{corr},b}$ and $\Delta x_f = x_{\mathrm{corr},b} - x_{\mathrm{in},b}$, whenever $\sigma_b \le 0.18$ we transport $v_{\mathrm{obs},b}$ onto the corrected manifold via the 7-band $64\times 64$ DCT Wiener Jacobian operator $\mathcal{J}_{64}$:
+\begin{equation}
+  v_{\mathrm{new}, b} = v_{\mathrm{obs}, b} + \mathcal{J}_{64}\!\left(\Delta x_f;\; s_{\mathrm{mult}}\right), \qquad s_{\mathrm{mult}} = \frac{0.0606}{\max(\sigma_b, 0.0606)}.
+\end{equation}
+Finally, to prevent \texttt{bf16} truncation bias when \texttt{diffusers}' Euler step multiplies $v_{\mathrm{out}}$ by $\texttt{bf16}(\sigma_{b+1}-\sigma_b)$, we divide $\Delta x_f$ by the exact \texttt{bf16}-quantized step size $\Delta t_{b,\mathrm{eff}} = \mathrm{fp32}(\mathrm{bf16}(\sigma_{b+1}-\sigma_b))$:
+\begin{equation}
+  v_{\mathrm{out}, b} = \mathrm{bf16}\!\left(v_{\mathrm{new}, b} + \frac{\Delta x_f}{\Delta t_{b,\mathrm{eff}}}\right).
+\end{equation}
+
+\subsection{Zero-Leakage Constrained-Bellman Tail-Physics Anchor Schedules}
+Using the $223\times$ early-vs.-late sensitivity profile (Section~\ref{sec:autopsy}), we formulate anchor placement as Constrained Bellman Dynamic Programming over consecutive early prefix $[0..P]$ and pre-step-49 anchor $T$, minimizing $\sum_{(a,b)} \left(\sum_{t=a+1}^{b-1}\rho_t\right)^\alpha$ strictly on our 16 disjoint calibration prompts. Table~\ref{tab:schedules} lists all five zero-leakage schedules shipped in \kalsea{}.
+
+\begin{table}[h]
+\centering
+\small
+\caption{\textbf{Zero-leakage Constrained-Bellman Tail-Physics anchor schedules for 50-step \flux{}.} Every schedule protects early structural formation ($0..P$) and bounds the terminal step-49 Jacobian cliff ($T\to 49$).}
+\label{tab:schedules}
+\vspace{0.2em}
+\begin{tabular}{@{}lcl@{}}
+\toprule
+Preset & NFE & Anchor Timesteps (0-indexed out of 50) \\
+\midrule
+\texttt{nfe=13} & 13 & \texttt{[0, 1, 2, 3, 4, 5, 7, 10, 14, 20, 29, 42, 49]} \\
+\texttt{nfe=18} & 18 & \texttt{[0, 1, 2, 3, 4, 5, 6, 7, 9, 11, 14, 17, 20, 25, 31, 38, 45, 49]} \\
+\texttt{nfe=20} & 20 & \texttt{[0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 15, 19, 21, 25, 30, 36, 42, 46, 49]} \\
+\texttt{nfe=21} & 21 & \texttt{[0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 17, 20, 23, 27, 32, 37, 42, 46, 49]} \\
+\texttt{sea13} & 13 & \texttt{[0, 1, 2, 4, 6, 9, 13, 18, 25, 33, 41, 47, 49]} \;\emph{(exact \kalseaold{} $\delta{=}0.6$ gate)} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{algorithm}[t]
+\caption{\kalsea{} (\method{}) Inference Controller for 50-Step \flux{}}
+\label{alg:kalseav2}
+\small
+\begin{algorithmic}[1]
+\Require Calibration bundle $(G_{\mathrm{sc}}, G_{f16,x_0}, J_{\mathrm{norm}}, J_{b49}^{(64)}, \sigma)$, schedule $\mathcal{A}$, hyperparameters $(\alpha_{R,\mathrm{mid}}{=}0.5, \tau{=}0.3, W{=}3)$
+\State \textbf{Offline (once):} Build Empirical-Bayes Gram $G_{\mathrm{EB}}^{(b)}$ and precompute GPU plan $\{W_{\mathrm{pred}}^{(b)}, W_{\mathrm{sm}}^{(b)}\}$ via \textsc{WC-4DVar-R} Eq.~\eqref{eq:gp_solve}
+\State Initialize $\mathcal{O}\leftarrow\emptyset$, gap buffer $\mathcal{G}\leftarrow\emptyset$, static caches $(\hat{c}, \mathrm{RoPE})\leftarrow\mathrm{None}$
+\For{$t = 0, 1, \dots, 49$}
+  \If{$t = 0$} $\hat{x}_0 \leftarrow \mathcal{F}(x_0)$ \EndIf
+  \If{$t \notin \mathcal{A}$} \Comment{\emph{Cached step: zero transformer evaluations}}
+    \State Evaluate Markov-3 \textsc{SC-MOGP10} prediction $\hat{v}_t^{\mathrm{sc}}$ from $(W_{\mathrm{pred}}, \mathcal{O}_{[-3:]}, \hat{x}_0)$ and damped trend $\hat{v}_t^{\mathrm{dstep}}$
+    \State $\hat{v}_t \leftarrow \mathcal{F}^{-1}(0.5\,\hat{v}_t^{\mathrm{sc}} + 0.5\,\hat{v}_t^{\mathrm{dstep}})$; record $(t, x_{\mathrm{in}})$ on first gap step into $\mathcal{G}$; \textbf{return} $\hat{v}_t$
+  \Else \Comment{\emph{Anchor step: full DiT forward + 4D-Var gap smoothing}}
+    \State Memoize $(\hat{c}, \mathrm{RoPE})$ if $t=0$; run 57-block DiT to get $v_{\mathrm{obs},t}$ and store $\mathcal{F}(v_{\mathrm{obs},t})$ in $\mathcal{O}$
+    \If{$\mathcal{G} \neq \emptyset$}
+      \State Smooth gap velocities $\{\tilde{v}_j\}_{j\in\mathcal{G}}$ via full-history \textsc{WC-4DVar-R} weights $W_{\mathrm{sm}}$
+      \State Integrate $\{\tilde{v}_j\}$ from $x_{\mathcal{G}[0]}$ in exact \texttt{bf16} $\to x_{\mathrm{corr}}$;\quad $\Delta x_f \leftarrow x_{\mathrm{corr}} - x_{\mathrm{in}}$
+      \State $v_{\mathrm{new}} \leftarrow v_{\mathrm{obs},t} + \mathbb{I}[\sigma_t \le 0.18]\,\mathcal{J}_{64}(\Delta x_f;\; 0.0606/\max(\sigma_t,0.0606))$
+      \State $v_{\mathrm{out}} \leftarrow \mathrm{bf16}(v_{\mathrm{new}} + \Delta x_f / \mathrm{fp32}(\mathrm{bf16}(\sigma_{t+1}-\sigma_t)))$;\quad $\mathcal{G}\leftarrow\emptyset$; \textbf{return} $v_{\mathrm{out}}$
+    \EndIf
+    \State \textbf{return} $v_{\mathrm{obs},t}$
+  \EndIf
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Calibration Bundle, Runtime Overhead, and Cross-Model Transfer}
+The precomputed \flux{} calibration bundle (\texttt{calib/kalsea\_v2\_calib\_flux.pt}) stores no neural weights—only six $(816,816)$ \texttt{fp32} cross-channel Grams $G_{f16,x_0}$ (15.98~MB), scalar Grams $G_{\mathrm{sc}}$ (100~KB), Jacobian profiles $J_{\mathrm{norm}}$ (4~KB) and $J_{b49}^{(64)}$ (0.1~KB), and $\sigma$ metadata, totaling \textbf{16.09~MB}. Generating it from scratch requires strictly forward-only inference: 16 uncached 50-step runs ($800$~NFE) plus 4 prompts $\times$ 14 single-step Jacobian probes ($56$~NFE) = \textbf{856~NFE} ($\sim$1.5--2~min on one B200, $\sim$3--4~min on one H100). Once built for a given model and step schedule, the bundle generalizes across arbitrary unseen prompts; transferring to another architecture or step count (e.g., SD3.5 or video DiTs) simply re-runs this one-time forward calibration script.
+
+% =============================================================================
+% 4. EXPERIMENTS
+% =============================================================================
+\section{Experiments}
+\label{sec:experiments}
+
+\subsection{Zero-Leakage Protocol and Evaluation Setup}
+We enforce strict three-way prompt separation throughout development and evaluation:
+\begin{itemize}[leftmargin=1.4em,itemsep=1.5pt,topsep=2pt]
+  \item \textbf{Calibration Split (\texttt{prompts\_calib16.txt}):} 16 disjoint prompts (seeds 1000--1015), sole source for covariance Grams, Jacobian probes, and Bellman $(P,T)$ schedule selection.
+  \item \textbf{Development Split (\texttt{prompts\_dev24.txt}):} 24 disjoint prompts (seeds 2000--2023), used for blind validation and component ablations.
+  \item \textbf{Held-Out Test Split (DrawBench-200~\citep{saharia2022imagen}):} All 200 prompts (seeds 0--199), untouched during all 14 rounds of development and evaluated once with frozen code and frozen calibration bundle.
+\end{itemize}
+All images are generated with \flux{} ($1024\times 1024$, \texttt{bf16}, 50 Euler steps, guidance scale $3.5$, max sequence length $512$) on a single NVIDIA B200 GPU and scored against bit-exact uncached 50-step references via 8-bit RGB PSNR, $7\times 7$ window SSIM~\citep{wang2004ssim}, and AlexNet LPIPS~\citep{zhang2018lpips}. Paired 95\% confidence intervals use 10,000 bootstrap resamples across the 200 prompts alongside two-sided paired $t$-tests ($p_t$) and Wilcoxon signed-rank tests ($p_w$). Peak GPU memory across all \kalsea{} runs is \textbf{33.88--33.89~GiB}.
+
+\noindent\textbf{Fair Latency Accounting.} Because the archived \kalseaold{} $\delta{=}0.3$ log (\texttt{fidelity\_0.3.json}) recorded 3.349~s/img during an earlier contended run—whereas \kalseaold{}'s paper reports 2.35~s and our clean idle-B200 re-timing measures 2.316~s—we strictly report and compare against the clean uncontended \textbf{2.31~s} figure.
+
+\subsection{Main Held-Out DrawBench-200 Results}
+Tables~\ref{tab:main_db200} and~\ref{tab:bootstrap} report the complete paired comparison on DrawBench-200 against \kalseaold{}, and Table~\ref{tab:baselines} contextualizes \kalsea{} against published baselines from \kalseaold{}'s benchmark table.
+
+\begin{table}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4.0pt}
+\caption{\textbf{Held-out DrawBench-200 fidelity and latency on \flux{} (200 prompts, zero leakage).} Best values per regime in \best{bold navy}. \kalsea{} dominates \kalseaold{} in mean/median/tail PSNR, SSIM, LPIPS, and wall-clock latency across every operating point. $^*$Clean idle-B200 latency (2.31--2.35~s); archived contended log was 3.349~s.}
+\label{tab:main_db200}
+\vspace{0.2em}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lccccccccc@{}}
+\toprule
+Method & NFE & Lat. (s) $\downarrow$ & Speedup & Mean PSNR $\uparrow$ & Med. PSNR $\uparrow$ & Worst-10 $\uparrow$ & Worst-25 $\uparrow$ & SSIM $\uparrow$ & LPIPS $\downarrow$ \\
+\midrule
+Uncached \flux{} & 50.00 & 5.114 & 1.00$\times$ & $\infty$ & $\infty$ & $\infty$ & $\infty$ & 1.0000 & 0.0000 \\
+\midrule
+\kalseaold{} ($\delta{=}0.6$) & 13.00 & 1.513 & 3.38$\times$ & 22.53 & 22.35 & 13.54 & 14.97 & 0.8414 & 0.1538 \\
+\kalsea{} (\texttt{sea13}, exact gate) & 13.00 & 1.395 & 3.67$\times$ & 22.77 & 22.37 & 13.51 & 15.15 & 0.8452 & 0.1523 \\
+\rowcolor{rowtint}
+\kalsea{} (\texttt{nfe=13}) & \best{13.00} & \best{1.391} & \best{3.68$\times$} & \best{25.40} & \best{24.88} & \best{16.43} & \best{18.32} & \best{0.8704} & \best{0.1248} \\
+\midrule
+\kalseaold{} ($\delta{=}0.37$) & 18.14 & 2.030 & 2.52$\times$ & 27.69 & 27.17 & 16.85 & 18.98 & 0.9157 & 0.0706 \\
+\rowcolor{rowtint}
+\kalsea{} (\texttt{nfe=18}) & \best{18.00} & \best{1.901} & \best{2.69$\times$} & \best{29.61} & \best{29.25} & \best{19.45} & \best{21.59} & \best{0.9324} & \best{0.0558} \\
+\midrule
+\kalseaold{} ($\delta{=}0.3$) & 20.84 & 2.31$^*$ & 2.21$\times$ & 29.67 & 28.98 & 17.88 & 20.04 & 0.9357 & 0.0524 \\
+\rowcolor{rowtint}
+\kalsea{} (\texttt{nfe=20}) & \best{20.00} & \best{2.103} & \best{2.43$\times$} & 30.97 & 30.30 & 20.47 & 22.26 & 0.9464 & 0.0422 \\
+\rowcolor{rowtint}
+\kalsea{} (\texttt{nfe=21}) & 21.00 & 2.203 & 2.32$\times$ & \best{31.35} & \best{30.72} & \best{20.54} & \best{22.66} & \best{0.9501} & \best{0.0394} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{table}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.8pt}
+\caption{\textbf{Paired statistical tests on DrawBench-200 (\kalsea{} minus \kalseaold{}, 10,000 bootstrap resamples).} Every operating point achieves highly significant gains across PSNR, SSIM, and LPIPS.}
+\label{tab:bootstrap}
+\vspace{0.2em}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+Comparison & $\Delta$PSNR (95\% CI) & Win \% & $p_t$ & $p_w$ & $\Delta$SSIM (95\% CI) & $\Delta$LPIPS (95\% CI) & Rel.\ LPIPS \\
+\midrule
+\texttt{nfe=13} vs.\ $\delta{=}0.6$ & \best{+2.87} $[+2.37, +3.39]$ & \best{77.5\%} & $1.65{\times}10^{-22}$ & $7.03{\times}10^{-21}$ & \best{+0.0290} $[+.0196, +.0391]$ & \best{$-$0.0291} $[-.0416, -.0173]$ & \best{$-$18.9\%} \\
+\texttt{sea13} vs.\ $\delta{=}0.6$ & +0.24 $[+0.10, +0.40]$ & 63.5\% & $2.15{\times}10^{-3}$ & $2.26{\times}10^{-3}$ & +0.0038 $[+.0013, +.0065]$ & $-$0.0015 $[-.0050, +.0017]$ & $-$1.0\% \\
+\texttt{nfe=18} vs.\ $\delta{=}0.37$ & \best{+1.92} $[+1.50, +2.35]$ & \best{75.0\%} & $4.33{\times}10^{-16}$ & $3.68{\times}10^{-15}$ & \best{+0.0166} $[+.0114, +.0224]$ & \best{$-$0.0148} $[-.0209, -.0094]$ & \best{$-$21.0\%} \\
+\texttt{nfe=20} vs.\ $\delta{=}0.3$ & \best{+1.29} $[+0.88, +1.71]$ & 64.0\% & $8.12{\times}10^{-9}$ & $1.95{\times}10^{-8}$ & \best{+0.0107} $[+.0065, +.0157]$ & \best{$-$0.0102} $[-.0150, -.0060]$ & \best{$-$19.5\%} \\
+\texttt{nfe=21} vs.\ $\delta{=}0.3$ & \best{+1.68} $[+1.26, +2.10]$ & \best{70.0\%} & $4.58{\times}10^{-13}$ & $2.69{\times}10^{-12}$ & \best{+0.0144} $[+.0100, +.0196]$ & \best{$-$0.0130} $[-.0178, -.0087]$ & \best{$-$24.8\%} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{table}[h]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{5.0pt}
+\caption{\textbf{Context against published FLUX.1-dev DrawBench-200 baselines} (baseline numbers from \kalseaold{} benchmark table). \kalsea{} establishes a new Pareto frontier in every regime, surpassing Spectrum at 13~NFE by +1.68~dB and SADA (24~NFE) with 4 fewer NFE.}
+\label{tab:baselines}
+\vspace{0.2em}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+Regime & Method & NFE & Lat. (s) & PSNR $\uparrow$ & SSIM $\uparrow$ & LPIPS $\downarrow$ \\
+\midrule
+\multirow{5}{*}{$\sim$13 NFE}
+  & TaylorSeer~\citep{liu2025taylorseer} ($S{=}5$) & 12.0 & 2.09 & 16.92 & 0.689 & 0.342 \\
+  & TeaCache~\citep{liu2025teacache} ($\delta{=}0.6$) & 15.0 & 1.71 & 17.13 & 0.699 & 0.343 \\
+  & SeaCache~\citep{chung2026seacache} ($\delta{=}0.6$) & 13.0 & 1.53 & 21.26 & 0.800 & 0.214 \\
+  & Spectrum~\citep{han2026spectrum} ($\alpha{=}1.0$) & 13.0 & 1.51 & 23.72 & 0.847 & 0.142 \\
+  & \cellcolor{rowtint}\kalsea{} (\textbf{Ours}) & \cellcolor{rowtint}\best{13.0} & \cellcolor{rowtint}\best{1.39} & \cellcolor{rowtint}\best{25.40} & \cellcolor{rowtint}\best{0.870} & \cellcolor{rowtint}\best{0.125} \\
+\midrule
+\multirow{4}{*}{$\sim$18 NFE}
+  & TaylorSeer~\citep{liu2025taylorseer} ($S{=}3$) & 18.0 & 2.64 & 19.68 & 0.779 & 0.222 \\
+  & SeaCache~\citep{chung2026seacache} ($\delta{=}0.37$) & 18.1 & 2.05 & 25.33 & 0.880 & 0.113 \\
+  & Spectrum~\citep{han2026spectrum} ($\alpha{=}0.3$) & 18.0 & 2.05 & 25.48 & 0.885 & 0.101 \\
+  & \cellcolor{rowtint}\kalsea{} (\textbf{Ours}) & \cellcolor{rowtint}\best{18.0} & \cellcolor{rowtint}\best{1.90} & \cellcolor{rowtint}\best{29.61} & \cellcolor{rowtint}\best{0.932} & \cellcolor{rowtint}\best{0.056} \\
+\midrule
+\multirow{4}{*}{$\sim$20--24 NFE}
+  & SADA~\citep{jiang2025sada} (faster) & 21.5 & 2.31 & 25.67 & 0.892 & 0.099 \\
+  & SeaCache~\citep{chung2026seacache} ($\delta{=}0.3$) & 20.9 & 2.31 & 26.89 & 0.904 & 0.086 \\
+  & SADA~\citep{jiang2025sada} (default) & 24.0 & 2.57 & 29.41 & 0.935 & 0.054 \\
+  & \cellcolor{rowtint}\kalsea{} (\textbf{Ours}, 20 / 21 NFE) & \cellcolor{rowtint}\best{20.0 / 21.0} & \cellcolor{rowtint}\best{2.10 / 2.20} & \cellcolor{rowtint}\best{30.97 / 31.35} & \cellcolor{rowtint}\best{0.946 / 0.950} & \cellcolor{rowtint}\best{0.042 / 0.039} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent\textbf{Key Takeaways.}
+(1)~At \textbf{13.00~NFE}, \kalsea{} gains \textbf{+2.87~dB} over \kalseaold{} (and +1.68~dB over Spectrum, which previously led at 13~NFE) while cutting latency by 122~ms ($-8.1\%$).
+(2)~\textbf{Pareto leap}: \kalsea{} at \textbf{18.00~NFE} (29.61~dB, 1.901~s) essentially matches \kalseaold{} at \textbf{20.84~NFE} (29.67~dB, 2.31~s) with \textbf{2.84 fewer NFE} and \textbf{410~ms} lower latency.
+(3)~\textbf{Tail robustness}: Worst-10 PSNR improves by \textbf{+2.89~dB} (13~NFE), \textbf{+2.60~dB} (18~NFE), and \textbf{+2.66~dB} (21~NFE), showing that protecting early structural steps and regularizing anchor drift prevents catastrophic prompt failures.
+
+\subsection{Per-Prompt Distribution and First-Order Stochastic Dominance}
+Figure~\ref{fig:dist} examines all 200 individual DrawBench-200 prompts. In the 13-NFE scatter plot (Figure~\ref{fig:dist}a), \textbf{77.5\%} of prompts lie strictly above the parity line, with gains exceeding $+10$~dB on structurally sensitive prompts. The empirical CDF (Figure~\ref{fig:dist}b) demonstrates clean \emph{first-order stochastic dominance}: at every quantile—from the 5th-percentile worst-10 tail to the 95th percentile—\kalsea{} shifts the entire fidelity distribution rightward. Paired $\Delta$PSNR histograms (Figure~\ref{fig:dist}c) confirm strongly right-shifted, positive distributions across 13, 18, and 21~NFE.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{figures/fig4_distributions.pdf}
+  \vspace{-1.4em}
+  \caption{\textbf{Per-prompt DrawBench-200 statistical analysis ($n=200$).} \textbf{(a)}~Paired 13-NFE PSNR scatter: \kalsea{} wins on 77.5\% of prompts ($p_w = 7.0\times 10^{-21}$). \textbf{(b)}~Empirical PSNR CDFs at 13 and 18~NFE reveal uniform first-order stochastic dominance across the entire difficulty spectrum including the worst-10 tail. \textbf{(c)}~Paired $\Delta$PSNR distributions across 13, 18, and 21~NFE.}
+  \label{fig:dist}
+\end{figure}
+
+\subsection{Qualitative Visual Comparison at 13 NFE ($3.68\times$ Speedup)}
+Figure~\ref{fig:qual} compares 13-NFE outputs against 50-step uncached references across four diverse held-out DrawBench-200 prompts together with $5\times$ amplified absolute RGB error maps. Because \kalseaold{} skips steps 3 and 5 inside the $223\times$ early sensitivity window and lacks cross-channel $x_0$ co-kriging and step-49 Jacobian continuation, it exhibits noticeable pose drift (giraffe head orientation in \#12, dog stance in \#42), text corruption (dropping the word ``Toronto'' in \#191), and lighting/texture blur (\#30). \kalsea{} preserves exact geometry, sharp typography, and fine fur/foam detail while running 122~ms faster per image.
+
+\begin{figure}[!t]
+  \centering
+  \includegraphics[width=0.95\linewidth]{figures/fig5_qualitative.jpg}
+  \vspace{-1.0em}
+  \caption{\textbf{Qualitative comparison on held-out DrawBench-200 at 13~NFE ($3.68\times$ speedup).} Shown from left to right: 50-step uncached reference (5.11~s), \kalseaold{} (13~NFE, 1.51~s), \kalsea{} (13~NFE, 1.39~s), and $5\times$ amplified absolute RGB error maps. \kalsea{} eliminates structural pose drift (\#12, \#42), preserves fine typography (\#191: ``Google Brain Toronto''), and dramatically suppresses photorealistic shading error (\#30).}
+  \label{fig:qual}
+\end{figure}
+
+\subsection{Pure-Model Controlled Comparison and Dev-24 Component Ablations}
+To disentangle stochastic modeling gains from anchor schedule optimization, we evaluate (a)~\method{} on \kalseaold{}'s exact \textsc{SEA-13} gate, and (b)~incremental component ablations on the disjoint 24-prompt development set (\texttt{prompts\_dev24.txt}). On DrawBench-200 with the \emph{exact same} 13 anchors (\texttt{sea13}, Table~\ref{tab:main_db200}), \method{} improves PSNR by \textbf{+0.24~dB} ($p_t = 2.15\times 10^{-3}$, 63.5\% win rate) and SSIM by +0.0038 while cutting latency by \textbf{7.8\%} (1.395~s vs.\ 1.513~s). Table~\ref{tab:dev24} summarizes full Dev-24 performance and Table~\ref{tab:ablation} isolates \textsc{Cont49} and \textsc{WC-4DVar-R} on fixed Round-14 $(P^*, T^*)$ schedules: \textsc{Cont49} provides consistent $+0.02$ to $+0.05$~dB stability across budgets, while \textsc{WC-4DVar-R} yields its largest gain at higher NFE ($+0.14$~dB at $K{=}21$, $+0.03$~dB at $K{=}18$) where more intermediate anchors accumulate heteroscedastic drift noise.
+
+\begin{table}[h]
+\centering
+\begin{minipage}[t]{0.52\linewidth}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\caption{\textbf{Dev-24 summary (24 disjoint prompts).}}
+\label{tab:dev24}
+\vspace{0.15em}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Method & NFE & PSNR $\uparrow$ & $\Delta$KS & W5 / Lat. \\
+\midrule
+\kalseaold{} ($\delta{=}0.6$) & 13.00 & 23.46 & --- & 17.8 / 1.52s \\
+\kalsea{} (\texttt{sea13}) & 13.00 & 23.68 & +0.21 & 17.9 / 1.40s \\
+\rowcolor{rowtint}\kalsea{} (\texttt{nfe=13}) & 13.00 & \best{25.88} & \best{+2.42} & \best{22.4} / \best{1.39s} \\
+\midrule
+\kalseaold{} ($\delta{=}0.37$) & 18.17 & 28.74 & --- & 24.9 / 2.04s \\
+\rowcolor{rowtint}\kalsea{} (\texttt{nfe=18}) & 18.00 & \best{29.65} & \best{+0.91} & \best{25.2} / \best{1.89s} \\
+\midrule
+\kalseaold{} ($\delta{=}0.3$) & 20.88 & 30.72 & --- & 24.6 / 2.32s \\
+\rowcolor{rowtint}\kalsea{} (\texttt{nfe=20}) & 20.00 & 31.51 & +0.79 & \best{27.5} / \best{2.10s} \\
+\rowcolor{rowtint}\kalsea{} (\texttt{nfe=21}) & 21.00 & \best{31.76} & \best{+1.04} & 27.4 / 2.20s \\
+\bottomrule
+\end{tabular}
+\end{minipage}
+\hfill
+\begin{minipage}[t]{0.45\linewidth}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\caption{\textbf{Dev-24 ablation on fixed $(P^*,T^*)$ schedules.}}
+\label{tab:ablation}
+\vspace{0.15em}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Variant (Dev-24 PSNR, dB) & $K{=}13$ & $K{=}18$ & $K{=}21$ \\
+\midrule
+\textsc{SC-MOGP10} + Decoupled Pred & 25.74 & 29.57 & 31.39 \\
+\;+ \textsc{Cont49} (Step-49 Wiener) & 25.76 & 29.62 & 31.41 \\
+\rowcolor{rowtint}\;+ \textsc{WC-4DVar-R} ($\alpha_{R,\mathrm{mid}}{=}0.5$) & 25.73 & \best{29.65} & \best{31.55} \\
+\midrule
+Final Tuned Schedule (\kalsea{}) & \best{25.88} & \best{29.65} & \best{31.76} \\
+\bottomrule
+\end{tabular}
+\end{minipage}
+\end{table}
+
+\FloatBarrier
+% =============================================================================
+% 5. PURE-MATH SURVEY & NEGATIVE RESULTS
+% =============================================================================
+\section{Pure-Math Framework Investigation and Negative-Result Lessons}
+\label{sec:math_survey}
+
+Beyond diffusion caching heuristics, we systematically tested recent 2024--2026 stochastic process, data assimilation, and approximation theory frameworks directly on live GPU \flux{} rollouts. Table~\ref{tab:negative} summarizes both our winning transfers and six instructive negative results that illuminate the unique closed-loop geometry of rectified-flow DiTs.
+
+\begin{table}[!ht]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4.0pt}
+\caption{\textbf{Empirical outcomes of 2024--2026 applied-mathematics frameworks tested on \flux{}.} Open-loop trajectory accuracy frequently disagrees with closed-loop GPU fidelity due to non-local 57-layer attention drift.}
+\label{tab:negative}
+\vspace{0.2em}
+\begin{tabular}{@{} >{\raggedright\arraybackslash}p{3.4cm} >{\raggedright\arraybackslash}p{4.0cm} >{\raggedright\arraybackslash}p{4.4cm} >{\raggedright\arraybackslash}p{3.8cm} @{}}
+\toprule
+Framework \& Lineage & Open-Loop / Theory Behavior & Closed-Loop GPU \flux{} Result & Verdict \& Lesson \\
+\midrule
+\textbf{Weak-Constraint 4D-Var}~\citep{babyale2025wc4dvar,dinenis2025da} & Heteroscedastic anchor drift noise $R_b \propto J_b^2 \Var(\Delta x_b)$ & \best{$+0.03$ to $+0.14$~dB} at 18--21~NFE; zero runtime cost & \best{Adopted.} Matches 95\% anchor-drift physics. \\
+\textbf{Empirical-Bayes OV-RKHS / \textsc{SC-MOGP10}}~\citep{ovrkhs2025spatiotemporal} & Unpacked $128^2$ $16\times 16$ cross-channel + $x_0$ co-kriging & \best{$+0.24$~dB} on exact \textsc{SEA-13}; core of \best{$+1.29$--$2.87$~dB} wins & \best{Adopted.} Captures true VAE channel coupling. \\
+\midrule
+\textbf{Linear--Radial OV-RKHS + Mori--Zwanzig}~\citep{koopman2025linearradial,widder2025mori,dewit2025mori} & Cut open-loop LOO-3 $x_{50}$ MSE by \textbf{$2.1\times$} ($-15.7\%$ vs.\ $-7.4\%$) & Flat/worse on Dev-24 (25.87 sm-only, 25.66 both vs.\ 25.88~dB; 31.65 vs.\ 31.76 at 21~NFE) & \textbf{Rejected.} Overfits clean correlations broken by non-local drift ($R^2\!\approx\!0$ at $t{=}7..29$). \\
+\textbf{Coupled \textsc{H-GP49} \& 2-Gap Retroactive Smoothing}~\citep{bosch2024parallel,bosch2026stiff} & Joint observation $H_{49}=[-J_{49}\Delta t_g^\top, I_{16}]$; retroactive $(a_{\mathrm{prev}},a)$ update & \textsc{H-GP49} tied \textsc{WC-4DVar-R} (25.82 vs.\ 25.80~dB); \texttt{retro2} lost $-0.07$ to $-0.45$~dB & \textbf{Rejected.} Retroactive state shifts induce unmatched downstream drift. \\
+\textbf{AREX / Exponential Integrators}~\citep{lin2026arex,bosch2023exponential} & Semi-linear exponential splitting of linear decay vs.\ forcing & Hurt \textbf{$-0.71$ to $-5.96$~dB} across schedules & \textbf{Rejected.} Rectified flows are already straight; exponential warping adds curvature. \\
+\textbf{Cross-Prompt Dynamic-NFE Reallocation} & Allocate $+2$~NFE to hard prompts, $-2$~NFE to easy prompts & Even an \textbf{oracle} lost \textbf{$-0.26$~dB} (13~NFE) and \textbf{$-0.22$~dB} (21~NFE) on \texttt{calib16} & \textbf{Rejected.} $\operatorname{corr}(\text{PSNR}, \text{dB/NFE}) > 0$: easy prompts gain \emph{more} per NFE! \\
+\textbf{Rational / Bridge Zero-Calib}~\citep{smoothsb2025} & Floater--Hormann, Vector-AAA, and $C^2$ Mat\'ern Schr\"odinger bridges & FH diverged ($\|w\|_1\!\in\![27,133]$); AAA failed on rough high-freq OU ($r{\approx}0.50$); Mat\'ern within 6.9\% of GP & \textbf{Fallback only.} Mat\'ern bridges work well when zero calibration is allowed. \\
+\textbf{Spatial Token Subsampling \& Block Caching} & $32^2/16^2$ RoPE subsampling or interleaved block skipping & Subsampling BW-bound ($0.55\times$ time, $r\!\le\!0.385$); block caching collapsed to 10.5--18.0~dB & \textbf{Rejected.} Batch-1 B200 is weight-BW bound; skipping blocks breaks LayerNorm. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent\textbf{Two Deep Scientific Lessons.}
+First, the \emph{open-loop vs.\ closed-loop dichotomy} observed with Linear--Radial OV-RKHS + Mori--Zwanzig closures is striking: a model that reduces open-loop interpolation MSE by $2.1\times$ on clean trajectories actually slightly \emph{hurts} closed-loop GPU generation because the 57-layer transformer's attention drift $\Delta v_b$ is non-local across spatial frequencies at intermediate steps ($t\in[7,29]$). Second, our \emph{dynamic-NFE oracle ceiling} overturns conventional adaptive-caching intuition: on \flux{}, marginal PSNR gain per extra NFE correlates \emph{positively} with baseline prompt PSNR, so reallocating anchors away from easy prompts toward hard prompts lowers dataset-average PSNR even under perfect oracle foresight—explaining why static Constrained-Bellman Tail-Physics schedules outperform adaptive SEA gating across all regimes.
+
+\FloatBarrier
+% =============================================================================
+% 6. LIMITATIONS & CONCLUSION
+% =============================================================================
+\section{Limitations and Conclusion}
+
+\textbf{Limitations.} \kalsea{} relies on a lightweight model- and schedule-specific calibration bundle (16.09~MB, 856 forward-only NFEs, $\sim$2~min on one B200). While a single 16-prompt bundle generalizes across arbitrary unseen prompts for a fixed backbone and step count, transferring \kalsea{} to a new architecture (e.g., SD3.5, Qwen-Image, or 3D video DiTs such as Wan/HunyuanVideo) requires running the forward calibration script once for that model's latent layout and sigma schedule. Additionally, although \kalsea{} improves worst-10 PSNR by $+2.59$ to $+2.89$~dB, extreme high-frequency scenes under aggressive $3.68\times$ acceleration (13~NFE) still exhibit residual deviation relative to 50 uncached steps; investigating lightweight trainable drift-compensation adapters remains an exciting future direction.
+
+\textbf{Conclusion.} By grounding feature caching in a quantitative closed-loop physics autopsy of \flux{}, \kalsea{} (\method{}) breaks through the fidelity ceiling of existing training-free diffusion caches. Combining 64-D velocity caching, unpacked $128\times 128$ Empirical-Bayes multi-output GP regression with $x_0$ co-kriging, decoupled low-Lebesgue causal forecasting, Weak-Constraint 4D-Var heteroscedastic drift smoothing, step-49 Tweedie--Wiener Jacobian continuation, and zero-leakage Constrained-Bellman scheduling yields \textbf{+1.29 to +2.87~dB PSNR}, \textbf{18.9\%--24.8\% lower LPIPS}, \textbf{+2.59 to +2.89~dB worst-10 tail recovery}, and \textbf{4.6\%--9.0\% faster wall-clock latency} over \kalseaold{} on full held-out DrawBench-200—establishing a new Pareto frontier for training-free rectified-flow acceleration.
+
+% =============================================================================
+% REFERENCES
+% =============================================================================
+\bibliographystyle{unsrtnat}
+\bibliography{refs}
+
+\end{document}

@@ -4,7 +4,7 @@
 
 KalSea-v2 is a self-contained, training-free drop-in acceleration framework for 50-step **FLUX.1-dev** (`1024×1024`, `bf16`, `guidance=3.5`). It surpasses **KalSea v0.2** across every operating regime on the full held-out **DrawBench-200** benchmark in **PSNR (+1.29 to +2.87 dB)**, **SSIM**, **LPIPS (-18.9% to -24.8% perceptual error)**, **worst-case tail fidelity (+2.59 to +2.89 dB on worst-10 prompts)**, and **wall-clock latency (4.6%–9.0% faster at matched or lower NFE)**.
 
-For the complete physics autopsy, mathematical derivations, Dev-24 ablations, and 2024–2026 arXiv pure-math survey, see **[`TECH_REPORT.md`](TECH_REPORT.md)**.
+For the full publication-formatted research paper (with Pareto frontiers, physics autopsy plots, statistical distributions, qualitative comparisons, and LaTeX source), see **[`paper/KalSea_v2_Tech_Report.pdf`](paper/KalSea_v2_Tech_Report.pdf)** (or the Markdown summary in [`TECH_REPORT.md`](TECH_REPORT.md)).
 
 ---
 
@@ -124,7 +124,13 @@ python scripts/eval_drawbench200.py --score \
 ```text
 KalSea-v2/
 ├── README.md                          # Overview, headline DrawBench-200 results, quickstart
-├── TECH_REPORT.md                     # Full technical report: physics autopsy, derivations, ablations, arXiv survey
+├── TECH_REPORT.md                     # Markdown technical summary
+├── paper/
+│   ├── KalSea_v2_Tech_Report.pdf      # Compiled 13-page research paper PDF (figures, tables, proofs)
+│   ├── kalsea_v2_paper.tex            # LaTeX paper source
+│   ├── refs.bib                       # Verified BibTeX bibliography
+│   ├── make_figures.py                # Reproducible matplotlib figure generator
+│   └── figures/                       # Vector PDF figures & qualitative DrawBench-200 comparison
 ├── requirements.txt
 ├── kalsea_v2/
 │   ├── __init__.py

@@ -8,3 +8,12 @@ outputs/
 drawbench200_runs/
 .venv/
 venv/
+
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+paper/kalsea_v2_paper.pdf
