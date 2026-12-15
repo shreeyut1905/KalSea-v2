@@ -60,6 +60,11 @@ def make_fig1_pareto() -> None:
     v2_psnr = [25.40, 29.61, 30.97, 31.35]
     v2_lpips = [0.1248, 0.0558, 0.0422, 0.0394]
 
+    on_lat = [1.428, 1.936, 2.143, 2.240]
+    on_nfe = [13.0, 18.0, 20.0, 21.0]
+    on_psnr = [25.13, 29.75, 30.78, 31.64]
+    on_lpips = [0.1260, 0.0554, 0.0451, 0.0371]
+
     ks_lat = [1.513, 2.030, 2.316]
     ks_nfe = [13.0, 18.14, 20.84]
     ks_psnr = [22.53, 27.69, 29.67]
@@ -80,8 +85,10 @@ def make_fig1_pareto() -> None:
 
     ax1.plot(ks_lat, ks_psnr, marker="o", markersize=6.6, linewidth=2.0, linestyle="--",
              color=CORAL, label="KalSea v0.2", zorder=4)
-    ax1.plot(v2_lat, v2_psnr, marker="o", markersize=7.6, linewidth=2.6, color=NAVY,
-             markeredgecolor="white", markeredgewidth=0.9, label="KalSea-v2 (Ours)", zorder=5)
+    ax1.plot(v2_lat, v2_psnr, marker="o", markersize=7.4, linewidth=2.4, color=NAVY,
+             markeredgecolor="white", markeredgewidth=0.9, label="KalSea-v2 Calib (16 MB)", zorder=5)
+    ax1.plot(on_lat, on_psnr, marker="*", markersize=9.2, linewidth=2.0, linestyle="-.", color=TEAL,
+             markeredgecolor="white", markeredgewidth=0.6, label="KalSea-v2 Online (0 MB)", zorder=6)
 
     # Clean non-overlapping callouts for KalSea-v2 points
     ax1.annotate("13 NFE\n(25.40 dB)", (1.391, 25.40), xytext=(0, 12),
@@ -119,8 +126,10 @@ def make_fig1_pareto() -> None:
 
     ax2.plot(ks_nfe, ks_lpips, marker="o", markersize=6.6, linewidth=2.0, linestyle="--",
              color=CORAL, label="KalSea v0.2", zorder=4)
-    ax2.plot(v2_nfe, v2_lpips, marker="o", markersize=7.6, linewidth=2.6, color=NAVY,
-             markeredgecolor="white", markeredgewidth=0.9, label="KalSea-v2 (Ours)", zorder=5)
+    ax2.plot(v2_nfe, v2_lpips, marker="o", markersize=7.4, linewidth=2.4, color=NAVY,
+             markeredgecolor="white", markeredgewidth=0.9, label="KalSea-v2 Calib (16 MB)", zorder=5)
+    ax2.plot(on_nfe, on_lpips, marker="*", markersize=9.2, linewidth=2.0, linestyle="-.", color=TEAL,
+             markeredgecolor="white", markeredgewidth=0.6, label="KalSea-v2 Online (0 MB)", zorder=6)
 
     for x, y, lbl in [(13.0, 0.1248, "−18.9%"), (18.0, 0.0558, "−21.0%"), (21.0, 0.0394, "−24.8%")]:
         ax2.annotate(lbl, (x, y), xytext=(0, -15), textcoords="offset points",

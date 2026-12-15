@@ -88,7 +88,7 @@ Training-free feature caching accelerates diffusion and rectified-flow transform
 
 Guided by these findings, we introduce \textbf{\kalsea{} (\method{})}, a drop-in, training-free caching framework combining: (i)~\textbf{64-D velocity-space caching} that bypasses all embedder and output projection layers on cached steps; (ii)~an \textbf{unpacked $128\times 128$ 10-band 2D-DCT Empirical-Bayes $16\times 16$ cross-channel Multi-Output GP with leak-free initial-noise $x_0$ co-kriging} (\textsc{SC-MOGP10}); (iii)~a \textbf{decoupled low-drift causal predictor} blending Markov-3 \textsc{SC-MOGP10} with an exponentially damped step trend; (iv)~\textbf{Weak-Constraint 4D-Var heteroscedastic drift-noise smoothing} (\textsc{WC-4DVar-R}); (v)~\textbf{on-manifold Tweedie--Wiener step-49 Jacobian continuation} (\textsc{Cont49}) with exact \texttt{bf16}-matched PCGS division; and (vi)~\textbf{zero-leakage Constrained-Bellman Tail-Physics schedules} calibrated strictly on 16 disjoint prompts.
 
-On the full held-out \textbf{DrawBench-200} benchmark (200 prompts, zero data leakage), \kalsea{} decisively outperforms \kalseaold{} across every operating regime and metric: at \textbf{13.00~NFE} ($3.68\times$ speedup), \kalsea{} reaches \textbf{25.40~dB} vs.\ 22.53~dB (\textbf{+2.87~dB}, 95\% CI $[+2.37, +3.39]$, 77.5\% win rate, Wilcoxon $p=7.03\times 10^{-21}$), cuts LPIPS by \textbf{18.9\%} ($0.1248$ vs.\ $0.1538$), lifts worst-10 PSNR by \textbf{+2.89~dB}, and runs \textbf{8.1\% faster} ($1.391\text{s}$ vs.\ $1.513\text{s}$). At \textbf{18.00~NFE} ($2.69\times$ speedup), \kalsea{} attains \textbf{29.61~dB} (\textbf{+1.92~dB}, $-21.0\%$ LPIPS, $-6.3\%$ latency)—nearly matching \kalseaold{}'s 20.84-NFE fidelity (29.67~dB) with \textbf{2.84 fewer NFE} and \textbf{410~ms} lower latency. At \textbf{20.00 / 21.00~NFE}, \kalsea{} reaches \textbf{30.97 / 31.35~dB} (\textbf{+1.29 / +1.68~dB}, $-19.5\% / -24.8\%$ LPIPS). All schedule-dependent operators are precomputed offline from a compact 16.09~MB calibration bundle ($\sim$2~min forward-only collection on one GPU), adding $<0.3\text{ ms/step}$ runtime overhead.
+On the full held-out \textbf{DrawBench-200} benchmark (200 prompts, zero data leakage), \kalsea{} decisively outperforms \kalseaold{} across every operating regime and metric: at \textbf{13.00~NFE} ($3.68\times$ speedup), \kalsea{} reaches \textbf{25.40~dB} vs.\ 22.53~dB (\textbf{+2.87~dB}, 95\% CI $[+2.37, +3.39]$, 77.5\% win rate, Wilcoxon $p=7.03\times 10^{-21}$), cuts LPIPS by \textbf{18.9\%} ($0.1248$ vs.\ $0.1538$), lifts worst-10 PSNR by \textbf{+2.89~dB}, and runs \textbf{8.1\% faster} ($1.391\text{s}$ vs.\ $1.513\text{s}$). At \textbf{18.00~NFE} ($2.69\times$ speedup), \kalsea{} attains \textbf{29.61~dB} (\textbf{+1.92~dB}, $-21.0\%$ LPIPS, $-6.3\%$ latency)—nearly matching \kalseaold{}'s 20.84-NFE fidelity (29.67~dB) with \textbf{2.84 fewer NFE} and \textbf{410~ms} lower latency. At \textbf{20.00 / 21.00~NFE}, \kalsea{} reaches \textbf{30.97 / 31.35~dB} (\textbf{+1.29 / +1.68~dB}, $-19.5\% / -24.8\%$ LPIPS). Furthermore, we derive a \textbf{100\% online, zero-calibration variant, \kalsea{} Online (\textsc{FR-MGP}, 0~MB)}, replacing all offline matrices with an analytical Fisher--Rao geodesic time-warped Mat\'ern-3/2 GP ($\psi(\sigma)=\frac{2}{\pi}\arcsin\sqrt{1-\sigma}$), live per-prompt $16\times 16$ $x_0$-deflation, live non-stationary RMS amplitude envelopes, and an analytical Fisher--Rao Bellman schedule computed in $0.2\text{ ms}$ directly from \texttt{scheduler.sigmas}. On held-out DrawBench-200 with \emph{zero precomputation}, \textsc{FR-MGP} reaches \textbf{25.13~dB (+2.60~dB, 80.5\% win)} at 13~NFE, \textbf{29.75~dB (+2.06~dB)} at 18~NFE, and \textbf{31.64~dB (+1.97~dB, $-29.2\%$ LPIPS)} at 21~NFE—even surpassing the 16-MB calibrated model at 18 and 21~NFE. All schedule-dependent operators add $<0.3$--$0.4\text{ ms/step}$ runtime overhead.
 \end{minipage}
 \end{center}
 \vspace{0.4em}
@@ -352,6 +352,24 @@ Preset & NFE & Anchor Timesteps (0-indexed out of 50) \\
 \subsection{Calibration Bundle, Runtime Overhead, and Cross-Model Transfer}
 The precomputed \flux{} calibration bundle (\texttt{calib/kalsea\_v2\_calib\_flux.pt}) stores no neural weights—only six $(816,816)$ \texttt{fp32} cross-channel Grams $G_{f16,x_0}$ (15.98~MB), scalar Grams $G_{\mathrm{sc}}$ (100~KB), Jacobian profiles $J_{\mathrm{norm}}$ (4~KB) and $J_{b49}^{(64)}$ (0.1~KB), and $\sigma$ metadata, totaling \textbf{16.09~MB}. Generating it from scratch requires strictly forward-only inference: 16 uncached 50-step runs ($800$~NFE) plus 4 prompts $\times$ 14 single-step Jacobian probes ($56$~NFE) = \textbf{856~NFE} ($\sim$1.5--2~min on one B200, $\sim$3--4~min on one H100). Once built for a given model and step schedule, the bundle generalizes across arbitrary unseen prompts; transferring to another architecture or step count (e.g., SD3.5 or video DiTs) simply re-runs this one-time forward calibration script.
 
+\subsection{Zero-Calibration 100\% Online Variant: \texorpdfstring{\kalsea{} Online (\textsc{FR-MGP})}{KalSea-v2 Online (FR-MGP)}}
+\label{sec:online_method}
+While the 16.09~MB calibration bundle requires only $\sim$2~min of forward-only inference per backbone, it is model- and step-count-specific. We therefore also derive \textbf{\kalsea{} Online (\textsc{FR-MGP})}, a \textbf{0~MB, zero-calibration} analytical counterpart requiring only scalar parameters (such as the desired integer \texttt{nfe}), making it immediately portable across architectures and step counts:
+\begin{enumerate}[leftmargin=1.4em,itemsep=2pt,topsep=2pt]
+  \item \textbf{Exact Fisher--Rao Geodesic Time Warping:} Rather than fitting empirical covariance matrices in raw step index $t$, we map the noise schedule onto the exact Fisher--Rao Riemannian geodesic coordinate on $[0,1]$,
+  \begin{equation}
+    \psi(\sigma_t) = \frac{2}{\pi}\arcsin\!\left(\sqrt{1 - \sigma_t}\right),
+  \end{equation}
+  and place a stationary Mat\'ern-3/2 kernel $k_{3/2}(d) = (1+\sqrt{3}d)e^{-\sqrt{3}d}$ with analytical frequency-scaled lengthscales $\ell(r_b) = 0.25 + 0.55(1 - r_b)^{1.2}$.
+  \item \textbf{Live Per-Prompt $16\times 16$ $x_0$-Deflation \& Non-Stationary Amplitude Envelope:} At every observed anchor $t \in O$, we project $V_t^{(b)}$ onto the \emph{current image's own} initial noise $X_0^{(b)}$ via regularized $16\times 16$ least squares $B_t^{(b)} = (X_0^{(b)\top}X_0^{(b)} + \lambda_0\bar{d}I)^{-1}X_0^{(b)\top}V_t^{(b)}$ and deflate $U_t^{(b)} = V_t^{(b)} - X_0^{(b)}B_t^{(b)}$. We interpolate the live per-band RMS envelope $\hat{a}_b(u)$ across observed anchors and solve the resulting $10\times |O|\times |O|$ amplitude-modulated Mat\'ern system directly on GPU in one batched \texttt{torch.linalg.solve} call (zero CPU sync).
+  \item \textbf{Universal Analytical Fisher--Rao Bellman Schedule \& Drift Operators:} Directly from \texttt{scheduler.sigmas} ($0.2\text{ ms}$ at $t{=}0$), we form the first-principles amplitude-density error profile combining clean-image amplification $(1-\sigma)^{-1}$, Fisher--Rao speed $(1-\sigma)^{-1/2}$, and Tweedie score stiffness $\sigma^{-1}$:
+  \begin{equation}
+    \rho_{\mathrm{FR}}(t) = \frac{|\Delta\sigma_t|}{(1-\sigma_t + 0.012)^{1.65}} + 0.55\,\frac{|\Delta\sigma_t|}{\sigma_t + 0.08},
+  \end{equation}
+  and solve exact Bellman DP for any requested NFE $K$. Analytical Jacobian stiffness $J_{\mathrm{anal}}(\sigma_b, r_b) = 1 + 0.35(0.5+0.5r_b)/\max(\sigma_b,0.06)$ drives \textsc{WC-4DVar-R}, while a closed-form $1/f^2$ radial Tweedie--Wiener profile $J_{\mathrm{anal}}^{(64)}(r) = \frac{1}{0.0606}\bigl(\frac{0.36\,r^{1.5}}{r^{1.5}+0.065^{1.5}} - 0.02\bigr)$ replaces the empirical step-49 Jacobian table.
+\end{enumerate}
+
+\FloatBarrier
 % =============================================================================
 % 4. EXPERIMENTS
 % =============================================================================
@@ -536,6 +554,41 @@ Final Tuned Schedule (\kalsea{}) & \best{25.88} & \best{29.65} & \best{31.76} \\
 \end{minipage}
 \end{table}
 
+\subsection{Held-Out DrawBench-200 Verification of 100\% Online Zero-Calibration \texorpdfstring{\kalsea{} Online (\textsc{FR-MGP})}{KalSea-v2 Online (FR-MGP)}}
+\label{sec:online_eval}
+Table~\ref{tab:online_db200} reports the blind evaluation of our \textbf{0~MB zero-calibration} \kalsea{} Online (\textsc{FR-MGP}) controller across all 200 DrawBench-200 prompts. Remarkably, with \emph{zero} precomputed calibration files or offline trajectories, \textsc{FR-MGP} not only surpasses \kalseaold{} by \textbf{+1.10 to +2.60~dB} across every NFE regime with lower latency, but actually \textbf{outperforms our 16-MB calibrated \method{} at both 18~NFE (29.75 vs.\ 29.61~dB) and 21~NFE (31.64 vs.\ 31.35~dB, $-29.2\%$ LPIPS)}. At 18.00~NFE (1.936~s), zero-calibration \textsc{FR-MGP} strictly exceeds \kalseaold{}'s 20.84-NFE fidelity (29.67~dB, 2.31~s) using 2.84 fewer NFE. We attribute this surprising advantage at higher NFE to eliminating finite-sample mismatch: estimating the $16\times 16$ $x_0$-deflation matrix and non-stationary RMS envelope \emph{live on the current image} adapts precisely to each prompt's unique spectral structure.
+
+\begin{table}[!ht]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.6pt}
+\caption{\textbf{Held-out DrawBench-200 results for 100\% online, zero-calibration \kalsea{} Online (\textsc{FR-MGP}, 0~MB)} vs.\ \kalseaold{} and calibrated \kalsea{} (16~MB). Peak VRAM is 33.89--33.90~GiB.}
+\label{tab:online_db200}
+\vspace{0.2em}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lccccccccc@{}}
+\toprule
+Regime & Method (Calib Size) & NFE & Lat. (s) & PSNR $\uparrow$ & $\Delta$ vs.\ v0.2 (95\% CI) & Win \% & Worst-10 & SSIM $\uparrow$ & LPIPS $\downarrow$ \\
+\midrule
+\multirow{3}{*}{13 NFE}
+  & \kalseaold{} ($\delta{=}0.6$, 0~MB) & 13.00 & 1.513 & 22.53 & --- & --- & 13.54 & 0.8414 & 0.1538 \\
+  & \kalsea{} Online (\texttt{sea13}, 0~MB) & 13.00 & 1.432 & 22.68 & +0.15 $[-0.02, +0.33]$ & 58.5\% & 13.50 & 0.8429 & 0.1530 \\
+  & \cellcolor{rowtint}\kalsea{} Online (\texttt{nfe=13}, \textbf{0~MB}) & \cellcolor{rowtint}13.00 & \cellcolor{rowtint}1.428 & \cellcolor{rowtint}\best{25.13} & \cellcolor{rowtint}\best{+2.60} $[+2.11, +3.10]$ & \cellcolor{rowtint}\best{80.5\%} & \cellcolor{rowtint}\best{15.92} & \cellcolor{rowtint}\best{0.8649} & \cellcolor{rowtint}\best{0.1260} \\
+\midrule
+\multirow{3}{*}{18 NFE}
+  & \kalseaold{} ($\delta{=}0.37$, 0~MB) & 18.14 & 2.030 & 27.69 & --- & --- & 16.85 & 0.9157 & 0.0706 \\
+  & \kalsea{} Calib (\texttt{nfe=18}, 16~MB) & 18.00 & \best{1.901} & 29.61 & +1.92 $[+1.50, +2.35]$ & 75.0\% & \best{19.45} & 0.9324 & 0.0558 \\
+  & \cellcolor{rowtint}\kalsea{} Online (\texttt{nfe=18}, \textbf{0~MB}) & \cellcolor{rowtint}\best{18.00} & \cellcolor{rowtint}1.936 & \cellcolor{rowtint}\best{29.75} & \cellcolor{rowtint}\best{+2.06} $[+1.63, +2.49]$ & \cellcolor{rowtint}74.5\% & \cellcolor{rowtint}19.40 & \cellcolor{rowtint}\best{0.9330} & \cellcolor{rowtint}\best{0.0554} \\
+\midrule
+\multirow{4}{*}{20--21 NFE}
+  & \kalseaold{} ($\delta{=}0.3$, 0~MB) & 20.84 & 2.31$^*$ & 29.67 & --- & --- & 17.88 & 0.9357 & 0.0524 \\
+  & \kalsea{} Online (\texttt{nfe=20}, \textbf{0~MB}) & \best{20.00} & \best{2.143} & 30.78 & +1.10 $[+0.68, +1.53]$ & 60.5\% & 20.19 & 0.9444 & 0.0451 \\
+  & \kalsea{} Calib (\texttt{nfe=21}, 16~MB) & 21.00 & 2.203 & 31.35 & +1.68 $[+1.26, +2.10]$ & 70.0\% & 20.54 & 0.9501 & 0.0394 \\
+  & \cellcolor{rowtint}\kalsea{} Online (\texttt{nfe=21}, \textbf{0~MB}) & \cellcolor{rowtint}21.00 & \cellcolor{rowtint}2.240 & \cellcolor{rowtint}\best{31.64} & \cellcolor{rowtint}\best{+1.97} $[+1.52, +2.42]$ & \cellcolor{rowtint}\best{71.5\%} & \cellcolor{rowtint}\best{20.66} & \cellcolor{rowtint}\best{0.9514} & \cellcolor{rowtint}\best{0.0371} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
 \FloatBarrier
 % =============================================================================
 % 5. PURE-MATH SURVEY & NEGATIVE RESULTS
@@ -578,7 +631,7 @@ First, the \emph{open-loop vs.\ closed-loop dichotomy} observed with Linear--Rad
 % =============================================================================
 \section{Limitations and Conclusion}
 
-\textbf{Limitations.} \kalsea{} relies on a lightweight model- and schedule-specific calibration bundle (16.09~MB, 856 forward-only NFEs, $\sim$2~min on one B200). While a single 16-prompt bundle generalizes across arbitrary unseen prompts for a fixed backbone and step count, transferring \kalsea{} to a new architecture (e.g., SD3.5, Qwen-Image, or 3D video DiTs such as Wan/HunyuanVideo) requires running the forward calibration script once for that model's latent layout and sigma schedule. Additionally, although \kalsea{} improves worst-10 PSNR by $+2.59$ to $+2.89$~dB, extreme high-frequency scenes under aggressive $3.68\times$ acceleration (13~NFE) still exhibit residual deviation relative to 50 uncached steps; investigating lightweight trainable drift-compensation adapters remains an exciting future direction.
+\textbf{Limitations.} The calibrated \method{} variant relies on a lightweight model- and schedule-specific calibration bundle (16.09~MB, 856 forward-only NFEs, $\sim$2~min on one B200), though our zero-calibration \kalsea{} Online (\textsc{FR-MGP}) variant removes this requirement completely while matching or surpassing the calibrated bundle at 18 and 21~NFE. Although \kalsea{} improves worst-10 PSNR by $+2.38$ to $+2.89$~dB, extreme high-frequency scenes under aggressive $3.68\times$ acceleration (13~NFE) still exhibit residual deviation relative to 50 uncached steps; investigating lightweight trainable drift-compensation adapters remains an exciting future direction.
 
 \textbf{Conclusion.} By grounding feature caching in a quantitative closed-loop physics autopsy of \flux{}, \kalsea{} (\method{}) breaks through the fidelity ceiling of existing training-free diffusion caches. Combining 64-D velocity caching, unpacked $128\times 128$ Empirical-Bayes multi-output GP regression with $x_0$ co-kriging, decoupled low-Lebesgue causal forecasting, Weak-Constraint 4D-Var heteroscedastic drift smoothing, step-49 Tweedie--Wiener Jacobian continuation, and zero-leakage Constrained-Bellman scheduling yields \textbf{+1.29 to +2.87~dB PSNR}, \textbf{18.9\%--24.8\% lower LPIPS}, \textbf{+2.59 to +2.89~dB worst-10 tail recovery}, and \textbf{4.6\%--9.0\% faster wall-clock latency} over \kalseaold{} on full held-out DrawBench-200—establishing a new Pareto frontier for training-free rectified-flow acceleration.
 

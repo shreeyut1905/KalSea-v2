@@ -23,7 +23,7 @@ from diffusers import DiffusionPipeline
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
 
-from kalsea_v2 import DEFAULT_CALIB_PATH, SCHEDULES, KalSeaV2Cache, KalSeaV2Engine
+from kalsea_v2 import DEFAULT_CALIB_PATH, SCHEDULES, KalSeaV2Cache, KalSeaV2Engine, KalSeaV2OnlineCache
 
 
 def parse_preset(val: str):
@@ -43,7 +43,8 @@ def main() -> None:
     grp = ap.add_mutually_exclusive_group(required=True)
     grp.add_argument("--prompt", type=str, help="Single text prompt.")
     grp.add_argument("--prompts_file", type=str, help="Text file with one prompt per line.")
-    ap.add_argument("--nfe", type=parse_preset, default=18, help="Schedule preset: 13, 18, 20, 21, or sea13.")
+    ap.add_argument("--nfe", type=str, default="18", help="Preset (13, 18, 20, 21, sea13) or any integer NFE with --online.")
+    ap.add_argument("--online", action="store_true", help="Use 100%% online zero-calibration FR-MGP mode (0 MB calib file).")
     ap.add_argument("--schedule", type=str, default=None, help="Optional custom comma-separated anchor steps (e.g. 0,1,2,...,49).")
     ap.add_argument("--baseline_50", action="store_true", help="Run uncached 50-step FLUX.1-dev baseline.")
     ap.add_argument("--calib", type=str, default=DEFAULT_CALIB_PATH, help="Path to kalsea_v2_calib_flux.pt.")
@@ -75,17 +76,31 @@ def main() -> None:
 
     cache = None
     if not args.baseline_50:
-        engine = KalSeaV2Engine(calib_path=args.calib, device=dev)
-        cache = KalSeaV2Cache(
-            engine,
-            nfe=args.nfe if custom_sched is None else None,
-            schedule=custom_sched,
-            alpha_R_mid=args.alpha_R_mid,
-            pred_blend=args.pred_blend,
-            damp_tau=args.damp_tau,
-            use_cont49=not args.no_cont49,
-        ).attach(pipe)
-        print(f"KalSea-v2 active | NFE={len(cache.schedule)} | schedule={cache.schedule}", flush=True)
+        if args.online:
+            nfe_int = 13 if args.nfe == "sea13" else int(args.nfe)
+            sched_arg = SCHEDULES["sea13"] if (custom_sched is None and args.nfe == "sea13") else custom_sched
+            cache = KalSeaV2OnlineCache(
+                nfe=nfe_int,
+                schedule=sched_arg,
+                alpha_R_mid=args.alpha_R_mid,
+                pred_blend=args.pred_blend,
+                damp_tau=args.damp_tau,
+                use_cont49=not args.no_cont49,
+            ).attach(pipe)
+            print(f"KalSea-v2 Online (FR-MGP, 0 MB zero-calib) active | target NFE={nfe_int}", flush=True)
+        else:
+            nfe_preset = parse_preset(args.nfe)
+            engine = KalSeaV2Engine(calib_path=args.calib, device=dev)
+            cache = KalSeaV2Cache(
+                engine,
+                nfe=nfe_preset if custom_sched is None else None,
+                schedule=custom_sched,
+                alpha_R_mid=args.alpha_R_mid,
+                pred_blend=args.pred_blend,
+                damp_tau=args.damp_tau,
+                use_cont49=not args.no_cont49,
+            ).attach(pipe)
+            print(f"KalSea-v2 active | NFE={len(cache.schedule)} | schedule={cache.schedule}", flush=True)
     else:
         print("Running uncached 50-step FLUX.1-dev baseline.", flush=True)
 
